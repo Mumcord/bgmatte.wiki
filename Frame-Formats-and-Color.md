@@ -32,10 +32,37 @@ NV12 bytes only mean a colour together with a matrix and a range. `YuvEncoding` 
 
 Most webcams deliver BT.601 limited range at small sizes; HD cameras and encoders often negotiate BT.709.
 
-- `Pipeline::new(width, height, background)` reads NV12 as BT.601 limited range. `Effects` always uses `Pipeline::new`.
-- `Pipeline::with_encoding(width, height, background, encoding)` reads NV12 in the encoding you give. The effect works on the frame's own Y, U and V planes, converts to RGB only at the model's small input size, and encodes a background image once, when it is set, all with the same matrix. `Pipeline::encoding()` returns the encoding.
+- `Effects::set_encoding(encoding)` tells the effect the encoding of the following frames. Call it once the camera format is negotiated and again when it changes, for example after a camera switch. A different encoding takes effect with the next frame and starts the temporal history afresh (the smoothed mask of the old frames is dropped); setting the same encoding again changes nothing. `Effects::encoding()` returns it. Without `set_encoding`, `Effects` reads NV12 as BT.601 limited range.
+- `Pipeline::new(width, height, background)` reads NV12 as BT.601 limited range; `Pipeline::with_encoding(width, height, background, encoding)` reads it in the encoding you give. `Pipeline::encoding()` returns it.
+
+Either way the effect works on the frame's own Y, U and V planes, converts to RGB only at the model's small input size, and encodes a background image once, when it is set, all with the same matrix.
 
 Only the matrix and the range are handled. Transfer function and colour primaries are not converted.
+
+With `Effects`:
+
+```rust
+use std::time::Duration;
+use bgmatte::{Background, Config, Effects, Frame, YuvEncoding};
+
+fn main() -> Result<(), bgmatte::Error> {
+    let mut effects = Effects::new(Config::new(30, Background::Blur { strength: 60 }));
+    // The camera and the encoder negotiated BT.709 limited range.
+    effects.set_encoding(YuvEncoding::Bt709Limited);
+
+    let (width, height) = (1280, 720);
+    let mut nv12 = vec![0u8; width * height * 3 / 2];
+    effects.process(Frame::nv12(&mut nv12, width as u32, height as u32), Duration::ZERO)?;
+
+    // After a camera switch, the new camera delivers BT.601 full range.
+    effects.set_encoding(YuvEncoding::Bt601Full);
+    Ok(())
+}
+```
+
+`Effects::reset_history()` drops the temporal history without changing the encoding, for other discontinuities (a jump in the timestamps, a camera restarted with the same format).
+
+With a `Pipeline` of your own:
 
 ```rust
 use std::time::Duration;
@@ -60,14 +87,14 @@ fn blur_bt709(nv12: &mut [u8], width: u32, height: u32) -> Result<(), bgmatte::E
 
 **Use the encoding the camera and the encoder negotiated.** Then the model sees the right colours, background images keep theirs, and no frame has to be converted.
 
-- NV12 frames in BT.601 limited range: `Pipeline::new` (or `Effects`).
-- NV12 frames in BT.709 or in full range: `Pipeline::with_encoding` with the matching `YuvEncoding`.
+- NV12 frames in BT.601 limited range: nothing to do (`Effects` as it is, or `Pipeline::new`).
+- NV12 frames in BT.709 or in full range: `Effects::set_encoding`, or `Pipeline::with_encoding`, with the matching `YuvEncoding`.
 - Treating BT.709 or full-range bytes as BT.601 limited range does not fail, but the model gets the wrong RGB and background images come out in the wrong colours.
 - RGB and RGBA frames are converted with the pipeline's encoding on the way in and out, so for them the choice only affects rounding.
 
 ### Measured benefit
 
-The option was added in 0.3 on the idea of @chriexpe ([#6](https://github.com/Mumcord/bgmatte/issues/6)). Before, an application whose camera and encoder negotiated BT.709 had to convert every whole frame to BT.601 and back to get correct colours. In a downstream 720p30 NV12 blur test reported in that issue (another segmentation backend, short runs on a development machine, inference included, encoding excluded), processing times in ms were:
+The option was added to `Pipeline` in 0.3 and to `Effects` in the next release, on the idea of @chriexpe ([#6](https://github.com/Mumcord/bgmatte/issues/6)). Before, an application whose camera and encoder negotiated BT.709 had to convert every whole frame to BT.601 and back to get correct colours. In a downstream 720p30 NV12 blur test reported in that issue (another segmentation backend, short runs on a development machine, inference included, encoding excluded), processing times in ms were:
 
 | Path | Median | p95 | p99 |
 | --- | ---: | ---: | ---: |

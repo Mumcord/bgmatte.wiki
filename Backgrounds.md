@@ -56,4 +56,4 @@ Background pictures usually come from users, so bgmatte treats them as untrusted
 
 A refused or broken file gives `Error::Image` with the reason; nothing is changed. Decoding happens when you call `open` or `decode`, not per frame, so do it outside the frame loop (for example when the user picks a picture). `from_rgb` skips these checks, because the picture is already decoded.
 
-With NV12 frames in another encoding than BT.601 limited range, make the pipeline with `Pipeline::with_encoding` so the image keeps its colours (see [[Frame Formats and Color|Frame-Formats-and-Color]]).
+With NV12 frames in another encoding than BT.601 limited range, set it with `Effects::set_encoding` (or make the pipeline with `Pipeline::with_encoding`) so the image keeps its colours (see [[Frame Formats and Color|Frame-Formats-and-Color]]).
